@@ -5,8 +5,13 @@ import type { GithubStats, SiteData } from "@/lib/site-types";
 const LINKEDIN_URL = "https://www.linkedin.com/in/sk-kamrej-740031313/";
 
 function publicClient() {
-  const key = process.env["SUPABASE_PUBLISHABLE_KEY"]!;
-  const url = process.env["SUPABASE_URL"]!;
+  const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
+  const url = process.env["SUPABASE_URL"];
+
+  if (!key || !url) {
+    throw new Error("Portfolio data connection is not configured on the server.");
+  }
+
   return createClient<Database>(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
@@ -49,7 +54,7 @@ export async function fetchSiteData(): Promise<SiteData> {
     settings,
     resume,
   ] = await Promise.all([
-    db.from("profile").select("*").limit(1).maybeSingle(),
+    db.from("profile").select("*").order("updated_at", { ascending: false }).limit(1).maybeSingle(),
     db.from("academic_profile").select("*").limit(1).maybeSingle(),
     pub("academic_records"),
     pub("education"),
@@ -67,6 +72,35 @@ export async function fetchSiteData(): Promise<SiteData> {
     db.from("resumes").select("*").eq("is_active", true).limit(1).maybeSingle(),
   ]);
 
+  const queryResults = [
+    ["profile", profile],
+    ["academic profile", academicProfile],
+    ["academic records", academicRecords],
+    ["education", education],
+    ["current status", currentStatus],
+    ["journey", journey],
+    ["experience", experience],
+    ["projects", projects],
+    ["research", research],
+    ["skills", skills],
+    ["certifications", certifications],
+    ["achievements", achievements],
+    ["blog posts", posts],
+    ["social links", socials],
+    ["site settings", settings],
+    ["resume", resume],
+  ] as const;
+
+  const failedQuery = queryResults.find(([, result]) => result.error);
+  if (failedQuery) {
+    const [label, result] = failedQuery;
+    throw new Error(`Could not load ${label}: ${result.error?.message ?? "unknown database error"}`);
+  }
+
+  if (!profile.data) {
+    throw new Error("The portfolio profile row is missing from the connected database.");
+  }
+
   const settingsMap: Record<string, string> = {};
   for (const row of settings.data ?? []) {
     if (row.value != null) settingsMap[row.key] = row.value;
@@ -74,14 +108,12 @@ export async function fetchSiteData(): Promise<SiteData> {
 
   const resumeUrl = "/SK_Kamrej_Resume.pdf";
 
-  const profileData = profile.data
-    ? {
-        ...profile.data,
-        hero_intro:
-          "I'm a 4th Year BCA Honours with Research student interested in software development, artificial intelligence, machine learning, and research. I learn by building practical projects, experimenting with technology, and exploring real-world problems.",
-        linkedin_url: LINKEDIN_URL,
-      }
-    : null;
+  const profileData = {
+    ...profile.data,
+    hero_intro:
+      "I'm a 4th Year BCA Honours with Research student interested in software development, artificial intelligence, machine learning, and research. I learn by building practical projects, experimenting with technology, and exploring real-world problems.",
+    linkedin_url: LINKEDIN_URL,
+  };
 
   const socialsData = ((socials.data ?? []) as SiteData["socials"]).map((social) =>
     social.label.toLowerCase() === "linkedin"
