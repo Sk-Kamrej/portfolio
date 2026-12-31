@@ -9,7 +9,7 @@ export const getSiteData = createServerFn({ method: "GET" }).handler(
 );
 
 export const getGithubStats = createServerFn({ method: "GET" })
-  .inputValidator((input: { username: string }) => ({
+  .validator((input: { username: string }) => ({
     username: String(input?.username ?? "").slice(0, 60),
   }))
   .handler(async ({ data }): Promise<GithubStats> => {
@@ -18,7 +18,7 @@ export const getGithubStats = createServerFn({ method: "GET" })
   });
 
 export const sendContactEmail = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     (input: { name: string; email: string; subject: string; message: string }) => input,
   )
   .handler(async ({ data }) => {
