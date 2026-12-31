@@ -85,5 +85,9 @@
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.56.1",
     "vite": "^8.2.0"
+  },
+  "overrides": {
+    "@tanstack/router-core": "1.172.0",
+    "@tanstack/history": "1.162.6"
   }
 }
