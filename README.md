@@ -211,3 +211,26 @@ Interested in:
 **Learning • Building • Experimenting • Growing**
 
 </div>
+
+---
+
+## Vercel deployment
+
+This project is a **TanStack Start SSR** application, not a static Vite SPA. Vercel must use the **TanStack Start** framework preset (see `vercel.json`) and `npm run build`. Deploy the repository root.
+
+In Vercel → Project → Settings → Environment Variables, set the following values for Production and Preview as appropriate:
+
+| Variable | Used by |
+| --- | --- |
+| `SUPABASE_URL` | Server-side portfolio data and authentication |
+| `SUPABASE_PUBLISHABLE_KEY` | Server-side public Supabase queries |
+| `VITE_SUPABASE_URL` | Browser-side Supabase client |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Browser-side Supabase client |
+| `SUPABASE_SERVICE_ROLE_KEY` | Trusted server-side admin operations (secret; **never** prefix with VITE_) |
+| `RESEND_API_KEY` | Contact form email delivery (secret; **never** prefix with VITE_) |
+
+Use the matching Supabase project URL and publishable key for both the server and browser settings. Do not commit environment values to Git. After updating environment variables, redeploy the latest commit.
+
+The public homepage now falls back to a limited profile if its database is unavailable, instead of throwing an SSR 500. The full projects, skills, research, and other dynamic sections still require the original Supabase database and its read policies. Admin access and mail delivery still require their corresponding secrets.
+
+If the build succeeds but the site does not load, inspect the Vercel **deployment function logs** for `[portfolio-loader]`, `[Supabase]`, and `[portfolio]` diagnostics. The fallback does not fix connectivity, schema, RLS, or missing credentials.
