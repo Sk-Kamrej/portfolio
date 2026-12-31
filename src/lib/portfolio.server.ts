@@ -4,11 +4,72 @@ import type { GithubStats, SiteData } from "@/lib/site-types";
 
 const LINKEDIN_URL = "https://www.linkedin.com/in/sk-kamrej-740031313/";
 
+function connectionDiagnostics(url: string | undefined, key: string | undefined) {
+  let endpointHost: string | null = null;
+  let endpointValid = false;
+
+  if (url) {
+    try {
+      endpointHost = new URL(url).hostname;
+      endpointValid = true;
+    } catch {
+      endpointHost = "invalid-url";
+    }
+  }
+
+  return {
+    environment: {
+      SUPABASE_URL: url ? "set" : "missing",
+      SUPABASE_PUBLISHABLE_KEY: key ? "set" : "missing",
+    },
+    endpointHost,
+    endpointValid,
+    publishableKeyFormat: !key ? "missing" : key.startsWith("sb_") ? "publishable" : "legacy",
+  };
+}
+
+function logPortfolioDiagnostic(event: string, details: Record<string, unknown>) {
+  console.error(`[portfolio-loader] ${JSON.stringify({ event, ...details })}`);
+}
+
+function diagnosticText(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const limit = 1_200;
+  return value.length > limit ? `${value.slice(0, limit)}…` : value;
+}
+
+function summarizeThrownError(error: unknown) {
+  if (error instanceof Error) {
+    return {
+      name: error.name,
+      message: diagnosticText(error.message),
+      stack: diagnosticText(error.stack),
+    };
+  }
+
+  let message: string;
+  try {
+    message = typeof error === "string" ? error : JSON.stringify(error) ?? String(error);
+  } catch {
+    message = String(error);
+  }
+
+  return { name: typeof error, message: diagnosticText(message), stack: null };
+}
+
 function publicClient() {
   const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
   const url = process.env["SUPABASE_URL"];
 
   if (!key || !url) {
+    const missing = [
+      ...(!url ? ["SUPABASE_URL"] : []),
+      ...(!key ? ["SUPABASE_PUBLISHABLE_KEY"] : []),
+    ];
+    logPortfolioDiagnostic("configuration_missing", {
+      connection: connectionDiagnostics(url, key),
+      missingEnvironmentVariables: missing,
+    });
     throw new Error("Portfolio data connection is not configured on the server.");
   }
 
@@ -35,6 +96,11 @@ export async function fetchSiteData(): Promise<SiteData> {
       .select("*")
       .eq("published", true)
       .order("sort_order");
+
+  const connection = connectionDiagnostics(
+    process.env["SUPABASE_URL"],
+    process.env["SUPABASE_PUBLISHABLE_KEY"],
+  );
 
   const [
     profile,
@@ -70,7 +136,13 @@ export async function fetchSiteData(): Promise<SiteData> {
     pub("social_links"),
     db.from("site_settings").select("*"),
     db.from("resumes").select("*").eq("is_active", true).limit(1).maybeSingle(),
-  ]);
+  ]).catch((error: unknown) => {
+    logPortfolioDiagnostic("query_batch_rejected", {
+      connection,
+      error: summarizeThrownError(error),
+    });
+    throw new Error("The portfolio data request failed. See server logs for diagnostics.");
+  });
 
   const queryResults = [
     ["profile", profile],
@@ -91,14 +163,31 @@ export async function fetchSiteData(): Promise<SiteData> {
     ["resume", resume],
   ] as const;
 
-  const failedQuery = queryResults.find(([, result]) => result.error);
-  if (failedQuery) {
-    const [label, result] = failedQuery;
-    throw new Error(`Could not load ${label}: ${result.error?.message ?? "unknown database error"}`);
+  const failedQueries = queryResults.flatMap(([label, result]) => {
+    if (!result.error) return [];
+    return [
+      {
+        query: label,
+        code: result.error.code,
+        message: diagnosticText(result.error.message),
+        details: diagnosticText(result.error.details),
+        hint: diagnosticText(result.error.hint),
+      },
+    ];
+  });
+
+  if (failedQueries.length > 0) {
+    logPortfolioDiagnostic("database_queries_failed", { connection, failedQueries });
+    throw new Error("Portfolio data queries failed. See server logs for table and database diagnostics.");
   }
 
   if (!profile.data) {
-    throw new Error("The portfolio profile row is missing from the connected database.");
+    logPortfolioDiagnostic("profile_not_visible", {
+      connection,
+      query: "profile",
+      outcome: "No profile row was returned; the row may be absent or hidden by database read permissions.",
+    });
+    throw new Error("No visible profile row was returned. See server logs for diagnostics.");
   }
 
   const settingsMap: Record<string, string> = {};
